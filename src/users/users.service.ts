@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { Repository } from 'typeorm';
@@ -14,18 +10,6 @@ export class UsersService {
   constructor(@InjectRepository(User) private repo: Repository<User>) {}
 
   async createUser(userDto: CreateUserDto) {
-    const isUserExist = await this.repo.findOne({
-      where: { email: userDto.email },
-    });
-
-    if (isUserExist) {
-      throw new BadRequestException('User already exists');
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    const hash = await bcrypt.hash(userDto.password, salt);
-
-    userDto.password = hash;
     const user = this.repo.create(userDto);
 
     return this.repo.save(user);
