@@ -1,98 +1,150 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# NestJS Car Pricing API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+## Overview
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+A NestJS REST API for used car price reporting and estimation. Users can sign up, sign in/out, create vehicle reports (make, model, year, mileage, location, price), and fetch price estimates based on existing reports. Admins can approve reports.
 
-## Description
+---
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Tech Stack
 
-## Project setup
+| Category        | Technologies                                      |
+| --------------- | ------------------------------------------------- |
+| **Framework**   | NestJS 11, Express                               |
+| **Language**    | TypeScript 5.7                                   |
+| **Database**    | PostgreSQL, TypeORM 0.3                           |
+| **Auth/Session**| Cookie-based sessions (`cookie-session`), bcrypt  |
+| **Validation** | class-validator, ValidationPipe (whitelist)       |
+| **Serialization** | class-transformer (expose/exclude)            |
+| **Configuration** | @nestjs/config, Joi for env validation         |
+| **Testing**     | Jest, Supertest                                  |
 
-```bash
-$ npm install
+---
+
+## Middleware
+
+### `CurrentUserMiddleware`
+
+- Applied to all routes (`*`)
+- Reads `userId` from `req.session`, fetches user from DB, sets `req.currentUser`
+- Enables downstream guards/controllers to access the authenticated user
+
+---
+
+## Guards
+
+### `AuthGuard`
+
+- Verifies that `req.session?.userId` exists
+- Protects routes that require a logged-in user
+- Used on: `/auth/whoami`, `/auth/signout`, `/auth/:id`, `/reports` POST, etc.
+
+### `AdminGuard`
+
+- Checks `req.currentUser` is present and `currentUser.admin === true`
+- Must be used after routes that populate `currentUser` (AuthGuard or middleware)
+- Used with AuthGuard on admin-only endpoints (e.g., approve report)
+
+---
+
+## Interceptors
+
+### `SerializeInterceptor` / `@Serialize(dto)`
+
+- Uses class-transformer `plainToInstance` with `excludeExtraneousValues: true`
+- Strips non-exposed fields from responses; only `@Expose()` properties are serialized
+- Prevents sensitive data (e.g. password) from leaking in responses
+
+### `CurrentUserInterceptor`
+
+- Registered globally in UsersModule via `APP_INTERCEPTOR`
+- Loads current user from session and sets `req.currentUser`
+- Provides controller-level current-user population (alternative to middleware)
+
+---
+
+## Custom Decorators
+
+### `@CurrentUser()`
+
+- Parameter decorator that returns `req.currentUser`
+- Used to inject the authenticated user into controller handler arguments
+
+---
+
+## Request Flow
+
+1. **cookie-session** (global) — session middleware
+2. **ValidationPipe** (global) — validates and transforms body/query params
+3. **CurrentUserMiddleware** — populates `req.currentUser` on all routes
+4. **Guards** — AuthGuard, AdminGuard
+5. **Interceptors** — SerializeInterceptor, CurrentUserInterceptor (global)
+6. **Controller handler**
+
+---
+
+## Entities & Relations
+
+| Entity  | Key Fields                                             | Relations     |
+| ------- | ------------------------------------------------------ | ------------- |
+| **User**| id, email, password, name, admin, timestamps           | one-to-many → Report |
+| **Report** | id, make, model, year, mileage, price, lat/long, approved | many-to-one → User |
+
+---
+
+## API Endpoints
+
+| Method | Route            | Auth | Description                   |
+| ------ | ---------------- | ---- | ----------------------------- |
+| GET    | `/auth`          | ✓    | List users (optional ?email=) |
+| GET    | `/auth/whoami`   | ✓    | Current user                  |
+| GET    | `/auth/:id`      | ✓    | Get user by ID                |
+| POST   | `/auth/signup`   | —    | Register                      |
+| POST   | `/auth/signin`   | —    | Log in                        |
+| POST   | `/auth/signout`  | ✓    | Log out                       |
+| PATCH  | `/auth/:id`      | ✓    | Update user                   |
+| DELETE | `/auth/:id`      | ✓    | Remove user                   |
+| GET    | `/reports`       | —    | Get price estimate (query)    |
+| POST   | `/reports`       | ✓    | Create report                 |
+| PATCH  | `/reports/:id`   | ✓ Admin | Approve report             |
+
+---
+
+## Configuration
+
+- **database.config.ts** — PostgreSQL config from env (host, port, username, password, database, synchronize)
+- **config.types.ts** — Joi schema for validating required env variables
+
+Create a `.env` file (see `.env.example`) with:
+
+```
+DB_HOST=localhost
+DB_PORT=5432
+DB_USERNAME=postgres
+DB_PASSWORD=postgres
+DB_NAME=car_pricing_api
+DB_SYNCHRONIZE=false
 ```
 
-## Compile and run the project
+---
+
+## Setup
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm install
+# Configure .env
+npm run start:dev
 ```
 
-## Run tests
+---
 
-```bash
-# unit tests
-$ npm run test
+## Scripts
 
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+| Command          | Description              |
+| ---------------- | ------------------------ |
+| `npm run start`  | Start app                |
+| `npm run start:dev` | Start with watch      |
+| `npm run build`  | Build for production     |
+| `npm run lint`   | Run ESLint               |
+| `npm run test`   | Run unit tests           |
+| `npm run test:e2e` | Run E2E tests          |
