@@ -20,7 +20,7 @@ export class CurrentUserInterceptor implements NestInterceptor {
     const session = request.session as { userId: number } | undefined;
     if (session?.userId) {
       const user = await this.usersService.findOne(session.userId);
-      request['currentUser'] = user;
+      request['currentUser'] = user ?? undefined;
     }
     return next.handle();
   }
